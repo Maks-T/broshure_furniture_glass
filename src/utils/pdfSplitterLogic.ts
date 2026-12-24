@@ -1,12 +1,26 @@
 import { PDFDocument } from 'pdf-lib';
-import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces';
 import type {
   PdfSectionDefinition,
   PdfSplitterConfigJson,
   SplitPdfSlice,
 } from '../types/pdfSplitter';
-import { CATEGORY_LABELS, HARDWARE_CATALOG } from '../data/hardwareCatalog';
-import { createPdfBytes } from './pdfMakeClient';
+import {
+  ARABELLA_PAGE_INDEX,
+  ARABELLA_SECTIONS,
+  BUNDLED_CATALOG_FILE_NAME,
+  BUNDLED_CATALOG_PDF_URL,
+  BUNDLED_CATALOG_TOTAL_PAGES,
+} from '../data/arabellaCatalogData';
+
+export {
+  ARABELLA_PAGE_INDEX,
+  ARABELLA_SECTIONS,
+  BUNDLED_CATALOG_FILE_NAME,
+  BUNDLED_CATALOG_PDF_URL,
+  BUNDLED_CATALOG_TOTAL_PAGES,
+};
+
+export const DEMO_CATALOG_SECTIONS: PdfSectionDefinition[] = ARABELLA_SECTIONS;
 
 export function sanitizePdfFileName(raw: string): string {
   return raw.replace(/[/\\?%*:|"<>]/g, '_').trim() || 'section';
@@ -19,79 +33,89 @@ export function cleanSectionDisplayTitle(rawName: string): string {
     .trim();
 }
 
-export const DEMO_CATALOG_SECTIONS: PdfSectionDefinition[] = [
-  {
-    id: 'sec-01',
-    name: '01_(01-01)_Титульный_лист_и_содержание',
-    title: 'Титульный лист и содержание каталога',
-    start: 1,
-    end: 1,
-    categoryHint: 'Общее',
-  },
-  {
-    id: 'sec-02',
-    name: '02_(02-03)_Петли_стена_стекло_90_SH-90W_SH-90W-HD',
-    title: 'Петли стена–стекло 90° (SH-90W, SH-90W-HD, SH-LIFT-90)',
-    start: 2,
-    end: 3,
-    linkedSku: 'SH-90W',
-    categoryHint: 'Петли душевые',
-  },
-  {
-    id: 'sec-03',
-    name: '03_(04-05)_Петли_стекло_стекло_180_135_90_SH-180G_SH-135G',
-    title: 'Петли стекло–стекло 180° / 135° / 90° (SH-180G, SH-135G, SH-90G)',
-    start: 4,
-    end: 5,
-    linkedSku: 'SH-180G',
-    categoryHint: 'Петли душевые',
-  },
-  {
-    id: 'sec-04',
-    name: '04_(06-07)_Коннекторы_стена_пол_стекло_CL-90W_CL-FL90',
-    title: 'Коннекторы и зажимы (CL-90W, CL-90W-H, CL-FL90, CL-90G, CL-180G)',
-    start: 6,
-    end: 7,
-    linkedSku: 'CL-90W',
-    categoryHint: 'Коннекторы и зажимы',
-  },
-  {
-    id: 'sec-05',
-    name: '05_(08-09)_Штанги_жесткости_ST-BAR-1000_ST-SQ-1200',
-    title: 'Штанги жёсткости и стабилизаторы (ST-BAR-1000, ST-SQ-1200, ST-ANG-450)',
-    start: 8,
-    end: 9,
-    linkedSku: 'ST-BAR-1000',
-    categoryHint: 'Штанги жёсткости',
-  },
-  {
-    id: 'sec-06',
-    name: '06_(10-10)_Ручки_и_кнобы_HD-TUB-300_HD-KNB-32',
-    title: 'Ручки-скобы и кнобы (HD-TUB-300, HD-TWL-450, HD-KNB-32)',
-    start: 10,
-    end: 10,
-    linkedSku: 'HD-TUB-300',
-    categoryHint: 'Ручки и кнобы',
-  },
-  {
-    id: 'sec-07',
-    name: '07_(11-12)_Раздвижные_системы_SL-RL-80_SL-TRK-2000',
-    title: 'Раздвижные системы SlideTube 25 (SL-RL-80, SL-TRK-2000, SL-GUIDE-FL)',
-    start: 11,
-    end: 12,
-    linkedSku: 'SL-RL-80',
-    categoryHint: 'Раздвижные системы',
-  },
-  {
-    id: 'sec-08',
-    name: '08_(13-14)_Уплотнители_порожки_и_профили_SEAL-MAG-90_PR-U-2200',
-    title: 'Уплотнители магнитные, порожки и П-профили (SEAL-MAG-90, PR-U-2200)',
-    start: 13,
-    end: 14,
-    linkedSku: 'SEAL-MAG-90',
-    categoryHint: 'Уплотнители и профили',
-  },
-];
+/**
+ * Generates 184 single-page section definitions covering every page 1..totalPages
+ * so engineers can also browse/download individual pages of the catalog.
+ */
+export function buildPerPageSections(
+  totalPages: number = BUNDLED_CATALOG_TOTAL_PAGES,
+): PdfSectionDefinition[] {
+  const out: PdfSectionDefinition[] = [];
+  for (let p = 1; p <= totalPages; p += 1) {
+    const meta = ARABELLA_PAGE_INDEX[p - 1];
+    const pad = String(p).padStart(3, '0');
+    const title = meta
+      ? `Стр. ${p} — ${meta.heading}`
+      : `Страница ${p}`;
+    const slug = sanitizePdfFileName(title).replace(/\s+/g, '_').slice(0, 48);
+    out.push({
+      id: `page-${pad}`,
+      name: `${pad}_(${pad}-${pad})_${slug}`,
+      title,
+      start: p,
+      end: p,
+      linkedSku: meta?.skus[0],
+      categoryHint: meta?.sectionTitle,
+      skusOnPages: meta?.skus ?? [],
+    });
+  }
+  return out;
+}
+
+/**
+ * Creates instant ready-to-browse SplitPdfSlice descriptors backed by a static PDF URL
+ * (such as the bundled 184-page Arabella brochure). Individual chunks are rendered
+ * lazily via pdfjs-dist and sliced into standalone PDF bytes on demand via pdf-lib.
+ */
+export function buildUrlBackedSlices(
+  sections: PdfSectionDefinition[],
+  sourceUrl: string,
+  totalPages: number,
+  offset = 0,
+): SplitPdfSlice[] {
+  return sections.map((sec) => {
+    const pdfStart = sec.start + offset;
+    const pdfEnd = sec.end + offset;
+    const cleanName = sanitizePdfFileName(sec.name);
+    const fileName = `${cleanName}.pdf`;
+
+    if (pdfStart < 1 || pdfEnd > totalPages || pdfStart > pdfEnd) {
+      return {
+        id: sec.id,
+        rawName: cleanName,
+        fileName,
+        title: sec.title || cleanSectionDisplayTitle(sec.name),
+        bookStart: sec.start,
+        bookEnd: sec.end,
+        pdfStart,
+        pdfEnd,
+        pageCount: 0,
+        linkedSku: sec.linkedSku,
+        categoryHint: sec.categoryHint,
+        skusOnPages: sec.skusOnPages,
+        status: 'skipped',
+        skipReason: `Диапазон PDF ${pdfStart}–${pdfEnd} выходит за пределы документа (1–${totalPages})`,
+      };
+    }
+
+    return {
+      id: sec.id,
+      rawName: cleanName,
+      fileName,
+      title: sec.title || cleanSectionDisplayTitle(sec.name),
+      bookStart: sec.start,
+      bookEnd: sec.end,
+      pdfStart,
+      pdfEnd,
+      pageCount: pdfEnd - pdfStart + 1,
+      linkedSku: sec.linkedSku,
+      categoryHint: sec.categoryHint,
+      skusOnPages: sec.skusOnPages,
+      status: 'ok',
+      sourceUrl,
+    };
+  });
+}
 
 /**
  * Parses a pdf-book-splitter compatible JSON config into normalized sections.
@@ -117,13 +141,21 @@ export function parseSplitterConfigJson(rawJson: string): {
     throw new Error('Массив "sections" отсутствует или пуст.');
   }
 
-  const offset = typeof cfg.offset === 'number' && Number.isFinite(cfg.offset) ? cfg.offset : 0;
+  const offset =
+    typeof cfg.offset === 'number' && Number.isFinite(cfg.offset)
+      ? cfg.offset
+      : 0;
 
   const sections: PdfSectionDefinition[] = cfg.sections.map((sec, idx) => {
     const start = Number(sec.start);
     const end = Number(sec.end);
     const rawName = String(sec.name ?? `Section_${idx + 1}`).trim();
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) {
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 1 ||
+      end < start
+    ) {
       throw new Error(
         `Некорректный диапазон страниц в разделе "${rawName}" (start: ${sec.start}, end: ${sec.end}).`,
       );
@@ -154,7 +186,8 @@ export function exportSplitterConfigJson(
   offset: number,
   sections: PdfSectionDefinition[],
 ): string {
-  const baseSlug = sanitizePdfFileName(fileName.replace(/\.pdf$/i, '')) || 'catalog';
+  const baseSlug =
+    sanitizePdfFileName(fileName.replace(/\.pdf$/i, '')) || 'catalog';
   const payload: PdfSplitterConfigJson = {
     input: `./books/${baseSlug}.pdf`,
     output: `./output/${baseSlug}`,
@@ -168,6 +201,29 @@ export function exportSplitterConfigJson(
     })),
   };
   return JSON.stringify(payload, null, 2);
+}
+
+/**
+ * Extracts a single page range (1-based inclusive) into a standalone PDF Uint8Array.
+ */
+export async function extractPdfRangeBytes(
+  pdfBytes: Uint8Array,
+  pdfStart: number,
+  pdfEnd: number,
+): Promise<Uint8Array> {
+  const srcDoc = await PDFDocument.load(pdfBytes);
+  const totalPages = srcDoc.getPageCount();
+  const safeStart = Math.max(1, Math.min(pdfStart, totalPages));
+  const safeEnd = Math.max(safeStart, Math.min(pdfEnd, totalPages));
+
+  const newDoc = await PDFDocument.create();
+  const indices: number[] = [];
+  for (let p = safeStart - 1; p < safeEnd; p += 1) {
+    indices.push(p);
+  }
+  const copiedPages = await newDoc.copyPages(srcDoc, indices);
+  copiedPages.forEach((page) => newDoc.addPage(page));
+  return newDoc.save();
 }
 
 /**
@@ -202,6 +258,7 @@ export async function splitPdfIntoSlices(
         pageCount: 0,
         linkedSku: sec.linkedSku,
         categoryHint: sec.categoryHint,
+        skusOnPages: sec.skusOnPages,
         status: 'skipped',
         skipReason: `Диапазон PDF ${pdfStart}–${pdfEnd} выходит за пределы документа (1–${totalPages})`,
       });
@@ -229,6 +286,7 @@ export async function splitPdfIntoSlices(
       pageCount: indices.length,
       linkedSku: sec.linkedSku,
       categoryHint: sec.categoryHint,
+      skusOnPages: sec.skusOnPages,
       status: 'ok',
       pdfBytes: sliceBytes,
       sizeBytes: sliceBytes.byteLength,
@@ -244,224 +302,31 @@ export function filterPdfSlices(
 ): SplitPdfSlice[] {
   const q = query.trim().toLowerCase();
   if (!q) return slices;
+  const numericPage = /^\d{1,3}$/.test(q) ? Number(q) : null;
+
   return slices.filter((slice) => {
+    if (
+      numericPage !== null &&
+      numericPage >= slice.pdfStart &&
+      numericPage <= slice.pdfEnd
+    ) {
+      return true;
+    }
     const pageRange = `${slice.bookStart}-${slice.bookEnd}`;
     const pdfRange = `${slice.pdfStart}-${slice.pdfEnd}`;
+    const skuHits = (slice.skusOnPages ?? []).some((s) =>
+      s.toLowerCase().includes(q),
+    );
     return (
       slice.title.toLowerCase().includes(q) ||
       slice.rawName.toLowerCase().includes(q) ||
       (slice.linkedSku ?? '').toLowerCase().includes(q) ||
+      skuHits ||
       (slice.categoryHint ?? '').toLowerCase().includes(q) ||
       pageRange.includes(q) ||
       pdfRange.includes(q)
     );
   });
-}
-
-/**
- * Generates a real 14-page Russian technical hardware PDF catalog in-browser
- * so the engineer can test PDF splitting & chunk browsing immediately.
- */
-export async function generateDemoHardwareCatalogPdf(): Promise<Uint8Array> {
-  const groups: Array<{
-    pageTitle: string;
-    subtitle: string;
-    skus: string[];
-  }> = [
-    {
-      pageTitle: 'Раздел 1. Петли стена–стекло 90° (стр. 2)',
-      subtitle: 'Серии ProLine 90 / HeavyDuty 12 / LiftClose — вырезы и допуски',
-      skus: ['SH-90W', 'SH-90W-HD'],
-    },
-    {
-      pageTitle: 'Раздел 1. Петли подъёмные стена–стекло (стр. 3)',
-      subtitle: 'Серия LiftClose — кулачковый подъём +4 мм',
-      skus: ['SH-LIFT-90'],
-    },
-    {
-      pageTitle: 'Раздел 2. Петли стекло–стекло 180° (стр. 4)',
-      subtitle: 'Соединение створки и глухого полотна в одной плоскости',
-      skus: ['SH-180G'],
-    },
-    {
-      pageTitle: 'Раздел 2. Петли стекло–стекло 135° и 90° (стр. 5)',
-      subtitle: 'Трапециевидные и угловые душевые конструкции',
-      skus: ['SH-135G', 'SH-90G'],
-    },
-    {
-      pageTitle: 'Раздел 3. Коннекторы стена–стекло и пол–стекло (стр. 6)',
-      subtitle: 'Квадратные коннекторы CubeFix / HoleFix',
-      skus: ['CL-90W', 'CL-90W-H', 'CL-FL90'],
-    },
-    {
-      pageTitle: 'Раздел 3. Коннекторы стекло–стекло 90° / 180° / 135° (стр. 7)',
-      subtitle: 'Соединение неподвижных стеклянных экранов',
-      skus: ['CL-90G', 'CL-180G', 'CL-135G'],
-    },
-    {
-      pageTitle: 'Раздел 4. Штанги жёсткости горизонтальные (стр. 8)',
-      subtitle: 'Труба Ø19 и квадрат 15×15 мм, подрезка по месту',
-      skus: ['ST-BAR-1000', 'ST-SQ-1200'],
-    },
-    {
-      pageTitle: 'Раздел 4. Штанги угловые 45° и потолочные (стр. 9)',
-      subtitle: 'Стабилизация узких полотен и экранов Walk-In',
-      skus: ['ST-ANG-450', 'ST-CEIL-800'],
-    },
-    {
-      pageTitle: 'Раздел 5. Ручки-скобы и кнобы (стр. 10)',
-      subtitle: 'Сверление отверстий Ø12 мм, межосевые 300 / 450 мм',
-      skus: ['HD-TUB-300', 'HD-TWL-450', 'HD-KNB-32'],
-    },
-    {
-      pageTitle: 'Раздел 6. Раздвижные каретки SlideTube 25 (стр. 11)',
-      subtitle: 'Открытые ролики Ø55 до 80 кг, сверление Ø24 мм',
-      skus: ['SL-RL-80'],
-    },
-    {
-      pageTitle: 'Раздел 6. Направляющая труба и нижний проводник (стр. 12)',
-      subtitle: 'Трек Ø25×2000 мм и напольный стабилизатор',
-      skus: ['SL-TRK-2000', 'SL-GUIDE-FL'],
-    },
-    {
-      pageTitle: 'Раздел 7. Магнитные уплотнители 90° / 135° и каплеотвод (стр. 13)',
-      subtitle: 'Расчётные технологические зазоры в 3D-модели: 10–12 мм',
-      skus: ['SEAL-MAG-90', 'SEAL-MAG-135', 'SEAL-DRIP-810'],
-    },
-    {
-      pageTitle: 'Раздел 7. Порожки и П-образные профили (стр. 14)',
-      subtitle: 'Компенсация завала стен до 8 мм, водобарьеры',
-      skus: ['TH-ALU-1000', 'PR-U-2200'],
-    },
-  ];
-
-  const bySku = new Map(HARDWARE_CATALOG.map((item) => [item.sku, item]));
-
-  const content: Content[] = [
-    // Page 1: Cover & Table of Contents
-    { text: 'ГЛАСССПЕЦ · ТЕХНИЧЕСКИЙ КАТАЛОГ ФУРНИТУРЫ', style: 'coverKicker' },
-    {
-      text: 'Фурнитура для душевых кабин и стеклянных перегородок',
-      style: 'coverTitle',
-    },
-    {
-      text: 'Демонстрационный многостраничный PDF-каталог (14 страниц) для тестирования нарезки по разделам, просмотра вырезов в стекле и привязки к артикулам.',
-      style: 'coverSub',
-    },
-    {
-      table: {
-        headerRows: 1,
-        widths: [50, '*', 75],
-        body: [
-          [
-            { text: 'Стр.', style: 'th' },
-            { text: 'Раздел каталога', style: 'th' },
-            { text: 'Базовый SKU', style: 'th' },
-          ],
-          ...DEMO_CATALOG_SECTIONS.map((s) => [
-            { text: `${s.start}${s.end > s.start ? `–${s.end}` : ''}`, style: 'tdMono' },
-            { text: s.title, style: 'td' },
-            { text: s.linkedSku ?? '—', style: 'tdMono' },
-          ]),
-        ],
-      },
-      layout: 'lightHorizontalLines',
-      margin: [0, 12, 0, 0],
-    },
-  ];
-
-  groups.forEach((group) => {
-    const items = group.skus
-      .map((sku) => bySku.get(sku))
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
-
-    content.push({ text: '', pageBreak: 'before' });
-    content.push({ text: group.pageTitle, style: 'pageTitle' });
-    content.push({ text: group.subtitle, style: 'pageSub' });
-
-    items.forEach((item) => {
-      content.push({
-        table: {
-          widths: [115, '*'],
-          body: [
-            [
-              { text: `АРТИКУЛ: ${item.sku}`, style: 'skuHead' },
-              {
-                text: `${item.name} (${CATEGORY_LABELS[item.category]})`,
-                style: 'itemHead',
-              },
-            ],
-            [
-              { text: 'Толщина стекла / Зазор', style: 'lbl' },
-              {
-                text: `${item.glassThicknessMin}–${item.glassThicknessMax} мм · Технологический зазор: ${item.clearanceMm} мм`,
-                style: 'val',
-              },
-            ],
-            [
-              { text: 'Габариты (Ш×В×Г)', style: 'lbl' },
-              {
-                text: `${item.dimensions.widthMm} × ${item.dimensions.heightMm} × ${item.dimensions.depthMm} мм${
-                  item.maxLoadKg ? ` · Нагрузка до ${item.maxLoadKg} кг` : ''
-                }`,
-                style: 'val',
-              },
-            ],
-            [
-              { text: 'Вырез в стекле', style: 'lbl' },
-              {
-                text: `[${item.cutoutSpec.code}] ${item.cutoutSpec.label} — ${item.cutoutSpec.note}`,
-                style: 'valBold',
-              },
-            ],
-            [
-              { text: 'Монтажные указания', style: 'lbl' },
-              { text: `${item.material}. ${item.mountingNotes}`, style: 'val' },
-            ],
-          ],
-        },
-        layout: {
-          hLineColor: () => '#CBD5E1',
-          vLineColor: () => '#CBD5E1',
-          fillColor: (r: number) => (r === 0 ? '#EFF6FF' : null),
-          paddingTop: () => 5,
-          paddingBottom: () => 5,
-        },
-        margin: [0, 0, 0, 12],
-      });
-    });
-  });
-
-  const docDefinition: TDocumentDefinitions = {
-    pageSize: 'A4',
-    pageMargins: [34, 34, 34, 36],
-    defaultStyle: { font: 'Roboto', fontSize: 9.5, color: '#0F172A' },
-    content,
-    footer: (page: number, pages: number) => ({
-      text: `ГлассСпец Каталог PDF · Страница ${page} из ${pages}`,
-      alignment: 'right',
-      fontSize: 8,
-      color: '#64748B',
-      margin: [0, 0, 34, 0],
-    }),
-    styles: {
-      coverKicker: { fontSize: 9, bold: true, color: '#1D4ED8', margin: [0, 0, 0, 6] },
-      coverTitle: { fontSize: 20, bold: true, color: '#0F172A', margin: [0, 0, 0, 8] },
-      coverSub: { fontSize: 10, color: '#475569', margin: [0, 0, 0, 10] },
-      pageTitle: { fontSize: 14, bold: true, color: '#0F172A', margin: [0, 0, 0, 4] },
-      pageSub: { fontSize: 9.5, color: '#475569', margin: [0, 0, 0, 14] },
-      th: { fontSize: 8.5, bold: true, color: '#0F172A', fillColor: '#F1F5F9' },
-      td: { fontSize: 8.5, color: '#1E293B' },
-      tdMono: { fontSize: 8.5, bold: true, color: '#1D4ED8' },
-      skuHead: { fontSize: 10, bold: true, color: '#1D4ED8' },
-      itemHead: { fontSize: 10, bold: true, color: '#0F172A' },
-      lbl: { fontSize: 8.5, bold: true, color: '#475569' },
-      val: { fontSize: 8.5, color: '#0F172A' },
-      valBold: { fontSize: 8.5, bold: true, color: '#0F172A' },
-    },
-  };
-
-  return createPdfBytes(docDefinition);
 }
 
 /**
@@ -481,6 +346,7 @@ export function generateStandaloneCatalogHtml(
       start: s.bookStart,
       end: s.bookEnd,
       sku: s.linkedSku ?? '',
+      skus: (s.skusOnPages ?? []).join(' '),
       pdfPath: `output/${safeSlug}/${s.fileName}`,
     }));
 
@@ -528,7 +394,7 @@ export function generateStandaloneCatalogHtml(
     const q = document.getElementById('q');
     function render() {
       const v = q.value.trim().toLowerCase();
-      const rows = ITEMS.filter(x => (x.title + ' ' + x.sku + ' ' + x.start + '-' + x.end).toLowerCase().includes(v));
+      const rows = ITEMS.filter(x => (x.title + ' ' + x.sku + ' ' + x.skus + ' ' + x.start + '-' + x.end).toLowerCase().includes(v));
       list.innerHTML = rows.map(x => '<div class="row"><div><div class="meta">стр. ' + x.start + (x.end !== x.start ? '–' + x.end : '') + (x.sku ? ' · ' + x.sku : '') + '</div><div><strong>' + x.title + '</strong></div></div><div class="actions"><button class="primary" onclick="openPdf(\\'' + x.pdfPath + '\\', \\'' + x.title.replace(/'/g, '') + '\\')">Открыть</button><a class="btn" href="' + x.pdfPath + '" download>Скачать</a></div></div>').join('');
     }
     function openPdf(url, title) {

@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   FileText,
   LayoutGrid,
   List,
@@ -48,7 +50,18 @@ const CATEGORY_ORDER: Array<HardwareCategory | 'all'> = [
   'profiles',
 ];
 
-const QUICK_SKU_CHIPS = ['SH-90W', 'SH-180G', 'CL-90W', 'ST-BAR-1000', 'HD-TUB-300', 'SL-RL-80'];
+const QUICK_SKU_CHIPS = [
+  'A-301',
+  'A-303',
+  'A-722',
+  'A-Z-7X09',
+  'A-B-S-2',
+  'A-PS-10M',
+  'A-40',
+  'PZ 20.106.0500',
+];
+
+const PAGE_SIZE = 24;
 
 export function CatalogView({
   catalog,
@@ -60,6 +73,7 @@ export function CatalogView({
 }: CatalogViewProps) {
   const [filters, setFilters] = useState<CatalogFilters>(DEFAULT_CATALOG_FILTERS);
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+  const [page, setPage] = useState(1);
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [addedFeedbackSku, setAddedFeedbackSku] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -82,6 +96,20 @@ export function CatalogView({
     () => filterHardwareCatalog(catalog, filters),
     [catalog, filters],
   );
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedItems = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredItems.slice(start, start + PAGE_SIZE);
+  }, [filteredItems, safePage]);
+
+  const updateFilters = (
+    updater: (prev: CatalogFilters) => CatalogFilters,
+  ) => {
+    setPage(1);
+    setFilters(updater);
+  };
 
   const hasActiveFilters =
     filters.query.trim() !== '' ||
@@ -238,16 +266,16 @@ export function CatalogView({
               type="text"
               value={filters.query}
               onChange={(e) =>
-                setFilters((prev) => ({ ...prev, query: e.target.value }))
+                updateFilters((prev) => ({ ...prev, query: e.target.value }))
               }
-              placeholder="Поиск по артикулу (например SH-90W, CL-90W, SL-RL-80), коду выреза или названию..."
+              placeholder="Поиск по артикулу (например A-301, A-722, A-PS-10M, стр. 91), коду выреза или названию..."
               className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15"
             />
             {filters.query && (
               <button
                 type="button"
                 onClick={() => {
-                  setFilters((prev) => ({ ...prev, query: '' }));
+                  updateFilters((prev) => ({ ...prev, query: '' }));
                   searchRef.current?.focus();
                 }}
                 aria-label="Очистить поиск"
@@ -268,7 +296,7 @@ export function CatalogView({
                 key={sku}
                 type="button"
                 onClick={() =>
-                  setFilters((prev) => ({
+                  updateFilters((prev) => ({
                     ...prev,
                     query: prev.query === sku ? '' : sku,
                   }))
@@ -303,7 +331,7 @@ export function CatalogView({
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setFilters((prev) => ({ ...prev, category: cat }))}
+                onClick={() => updateFilters((prev) => ({ ...prev, category: cat }))}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'bg-slate-900 text-white'
@@ -332,7 +360,7 @@ export function CatalogView({
               id="filter-thickness"
               value={String(filters.glassThickness)}
               onChange={(e) =>
-                setFilters((prev) => ({
+                updateFilters((prev) => ({
                   ...prev,
                   glassThickness:
                     e.target.value === 'all' ? 'all' : Number(e.target.value),
@@ -359,7 +387,7 @@ export function CatalogView({
               id="filter-angle"
               value={String(filters.angleDeg)}
               onChange={(e) =>
-                setFilters((prev) => ({
+                updateFilters((prev) => ({
                   ...prev,
                   angleDeg:
                     e.target.value === 'all'
@@ -387,7 +415,7 @@ export function CatalogView({
               id="filter-mount"
               value={filters.mountType}
               onChange={(e) =>
-                setFilters((prev) => ({
+                updateFilters((prev) => ({
                   ...prev,
                   mountType: e.target.value as MountType | 'all',
                 }))
@@ -414,7 +442,7 @@ export function CatalogView({
               id="filter-load"
               value={String(filters.minLoadKg)}
               onChange={(e) =>
-                setFilters((prev) => ({
+                updateFilters((prev) => ({
                   ...prev,
                   minLoadKg:
                     e.target.value === 'all' ? 'all' : Number(e.target.value),
@@ -440,7 +468,7 @@ export function CatalogView({
               id="filter-size"
               value={String(filters.maxLengthMm)}
               onChange={(e) =>
-                setFilters((prev) => ({
+                updateFilters((prev) => ({
                   ...prev,
                   maxLengthMm:
                     e.target.value === 'all' ? 'all' : Number(e.target.value),
@@ -466,7 +494,7 @@ export function CatalogView({
               id="filter-sort"
               value={filters.sortBy}
               onChange={(e) =>
-                setFilters((prev) => ({
+                updateFilters((prev) => ({
                   ...prev,
                   sortBy: e.target.value as CatalogFilters['sortBy'],
                 }))
@@ -490,11 +518,21 @@ export function CatalogView({
               {filteredItems.length}
             </strong>{' '}
             из <span className="font-mono tabular-nums">{catalog.length}</span>
+            {totalPages > 1 && (
+              <>
+                {' '}
+                · Страница{' '}
+                <strong className="font-mono tabular-nums text-slate-700">
+                  {safePage}
+                </strong>{' '}
+                из <span className="font-mono tabular-nums">{totalPages}</span>
+              </>
+            )}
           </span>
           {hasActiveFilters && (
             <button
               type="button"
-              onClick={() => setFilters(DEFAULT_CATALOG_FILTERS)}
+              onClick={() => updateFilters(() => DEFAULT_CATALOG_FILTERS)}
               className="text-[#1D4ED8] hover:underline inline-flex items-center gap-1 font-medium cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -515,7 +553,7 @@ export function CatalogView({
           </p>
           <button
             type="button"
-            onClick={() => setFilters(DEFAULT_CATALOG_FILTERS)}
+            onClick={() => updateFilters(() => DEFAULT_CATALOG_FILTERS)}
             className="mt-4 px-4 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer"
           >
             Сбросить все фильтры
@@ -524,8 +562,9 @@ export function CatalogView({
       ) : viewMode === 'grid' ? (
         /* Grid View */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredItems.map((item) => {
+          {paginatedItems.map((item) => {
             const pdfSlice = pdfSlicesBySku.get(item.sku.toUpperCase());
+            const hasPdf = Boolean(item.pdfPage || pdfSlice);
             const isAdded = addedFeedbackSku === item.sku;
             return (
               <article
@@ -542,6 +581,7 @@ export function CatalogView({
                     <img
                       src={item.imageUrl}
                       alt={item.name}
+                      loading="lazy"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                     />
@@ -579,6 +619,14 @@ export function CatalogView({
                       <span className="font-mono tabular-nums">
                         зазор {item.clearanceMm} мм
                       </span>
+                      {item.pdfPage && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums text-slate-600">
+                            стр. {item.pdfPage}
+                          </span>
+                        </>
+                      )}
                     </div>
 
                     <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
@@ -604,7 +652,7 @@ export function CatalogView({
                   >
                     <Ruler className="w-3.5 h-3.5" />
                     Чертёж выреза
-                    {pdfSlice && (
+                    {hasPdf && (
                       <span className="text-slate-500 inline-flex items-center gap-0.5">
                         <FileText className="w-3 h-3" /> PDF
                       </span>
@@ -641,12 +689,13 @@ export function CatalogView({
                 <th className="py-2.5 px-3 text-right">Габарит</th>
                 <th className="py-2.5 px-3 text-right">Зазор</th>
                 <th className="py-2.5 px-3">Вырез в стекле</th>
+                <th className="py-2.5 px-3 text-right">PDF</th>
                 <th className="py-2.5 px-3 text-right">Цена</th>
                 <th className="py-2.5 px-3 text-right">Действия</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredItems.map((item) => (
+              {paginatedItems.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
                   <td className="py-2.5 px-3 font-mono font-semibold text-[#1D4ED8] whitespace-nowrap">
                     <button
@@ -683,6 +732,9 @@ export function CatalogView({
                     <span className="font-mono text-slate-900">{item.cutoutSpec.code}</span>{' '}
                     · {item.cutoutSpec.label}
                   </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                    {item.pdfPage ? `стр. ${item.pdfPage}` : '—'}
+                  </td>
                   <td className="py-2.5 px-3 text-right font-mono tabular-nums font-medium text-slate-900 whitespace-nowrap">
                     {formatCurrencyRub(item.priceRub)}
                   </td>
@@ -708,6 +760,52 @@ export function CatalogView({
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Pagination Bar */}
+      {filteredItems.length > 0 && totalPages > 1 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs">
+          <span className="text-slate-600">
+            Показаны позиции{' '}
+            <strong className="font-mono tabular-nums text-slate-900">
+              {(safePage - 1) * PAGE_SIZE + 1}–
+              {Math.min(safePage * PAGE_SIZE, filteredItems.length)}
+            </strong>{' '}
+            из{' '}
+            <strong className="font-mono tabular-nums text-slate-900">
+              {filteredItems.length}
+            </strong>
+          </span>
+          <div className="inline-flex items-center gap-2">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => {
+                setPage((p) => Math.max(1, p - 1));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-3 py-1.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              Назад
+            </button>
+            <span className="font-mono tabular-nums text-slate-700 px-2">
+              {safePage} / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => {
+                setPage((p) => Math.min(totalPages, p + 1));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-3 py-1.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer"
+            >
+              Вперёд
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 

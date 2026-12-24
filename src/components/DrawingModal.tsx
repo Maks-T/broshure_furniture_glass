@@ -25,8 +25,29 @@ import {
   MOUNT_LABELS,
 } from '../data/hardwareCatalog';
 import { formatCurrencyRub } from '../utils/catalogLogic';
+import {
+  BUNDLED_CATALOG_PDF_URL,
+  extractPdfRangeBytes,
+} from '../utils/pdfSplitterLogic';
+import { downloadHardwareCutoutDxf } from '../utils/cadBlueprintGenerator';
+import { triggerBlobDownload } from '../utils/pdfMakeClient';
 import { HardwareDrawingSvg } from './HardwareDrawingSvg';
 import { PdfCanvasViewer } from './PdfCanvasViewer';
+
+// Cache raw PDF bytes on first single-page download
+let cachedCatalogPdfBytesPromise: Promise<Uint8Array> | null = null;
+function loadBundledPdfBytes(): Promise<Uint8Array> {
+  if (!cachedCatalogPdfBytesPromise) {
+    cachedCatalogPdfBytesPromise = fetch(BUNDLED_CATALOG_PDF_URL)
+      .then((res) => res.arrayBuffer())
+      .then((buf) => new Uint8Array(buf))
+      .catch((err) => {
+        cachedCatalogPdfBytesPromise = null;
+        throw err;
+      });
+  }
+  return cachedCatalogPdfBytesPromise;
+}
 
 interface DrawingModalProps {
   item: HardwareItem | null;
@@ -55,6 +76,7 @@ export function DrawingModal({
   const [targetNodeId, setTargetNodeId] = useState('');
   const [copiedField, setCopiedField] = useState<'sku' | 'cutout' | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   useEffect(() => {
     if (!item) return;
@@ -82,6 +104,39 @@ export function DrawingModal({
 
   if (!item) return null;
 
+  const hasPdfSource = Boolean(
+    item.pdfPage || linkedPdfSlice?.blobUrl || linkedPdfSlice?.sourceUrl,
+  );
+  const pdfPageStart = item.pdfPage ?? linkedPdfSlice?.pdfStart ?? 1;
+  const pdfPageEnd = item.pdfPage ?? linkedPdfSlice?.pdfEnd ?? pdfPageStart;
+  const pdfFileLabel = item.pdfPage
+    ? `${item.sku.replace(/[^a-zA-Z0-9_-]/g, '_')}_стр${item.pdfPage}.pdf`
+    : linkedPdfSlice?.fileName ?? `${item.sku}.pdf`;
+
+  const handleDownloadLinkedPdf = async () => {
+    if (linkedPdfSlice?.blobUrl && !item.pdfPage) {
+      const a = document.createElement('a');
+      a.href = linkedPdfSlice.blobUrl;
+      a.download = linkedPdfSlice.fileName;
+      a.click();
+      return;
+    }
+    setIsDownloadingPdf(true);
+    try {
+      const bytes = await loadBundledPdfBytes();
+      const sliceBytes = await extractPdfRangeBytes(bytes, pdfPageStart, pdfPageEnd);
+      const blob = new Blob([sliceBytes.buffer as ArrayBuffer], {
+        type: 'application/pdf',
+      });
+      triggerBlobDownload(blob, pdfFileLabel);
+      setActionFeedback(`Скачана страница ${pdfPageStart} PDF (${pdfFileLabel})`);
+    } catch {
+      setActionFeedback('Не удалось выгрузить страницу PDF.');
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
   const copyText = (text: string, field: 'sku' | 'cutout') => {
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedField(field);
@@ -108,12 +163,20 @@ export function DrawingModal({
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className="font-mono font-semibold text-[#1D4ED8]">{item.sku}</span>
               <span aria-hidden="true">·</span>
               <span>{CATEGORY_LABELS[item.category]}</span>
               <span aria-hidden="true">·</span>
-              <span>Серия {item.series}</span>
+              <span>{item.series}</span>
+              {item.pdfPage && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-slate-700">
+                    стр. {item.pdfPage} PDF
+                  </span>
+                </>
+              )}
             </div>
             <h2
               id="drawing-modal-title"
@@ -152,7 +215,7 @@ export function DrawingModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
-          {/* Left: Interactive CAD Drawing / PDF Fragment */}
+          {/* Left: Interactive CAD Drawing / Original PDF Page */}
           <div className="lg:col-span-7 p-5 border-b lg:border-b-0 lg:border-r border-slate-200 bg-slate-50/70 flex flex-col">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
@@ -178,7 +241,7 @@ export function DrawingModal({
                 >
                   Габаритный чертёж
                 </button>
-                {linkedPdfSlice?.blobUrl && (
+                {hasPdfSource && (
                   <button
                     type="button"
                     onClick={() => setDrawingTab('pdf')}
@@ -189,17 +252,25 @@ export function DrawingModal({
                     }`}
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    PDF (стр. {linkedPdfSlice.bookStart}
-                    {linkedPdfSlice.bookEnd !== linkedPdfSlice.bookStart
-                      ? `–${linkedPdfSlice.bookEnd}`
-                      : ''}
-                    )
+                    PDF (стр. {pdfPageStart}
+                    {pdfPageEnd !== pdfPageStart ? `–${pdfPageEnd}` : ''})
                   </button>
                 )}
               </div>
 
               {drawingTab !== 'pdf' && (
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadHardwareCutoutDxf(item);
+                      setActionFeedback(`Экспортирован чертёж DXF (${item.sku})`);
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white text-[#1D4ED8] hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    DXF
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowGrid((g) => !g)}
@@ -233,24 +304,35 @@ export function DrawingModal({
               )}
             </div>
 
-            {drawingTab === 'pdf' && linkedPdfSlice?.blobUrl ? (
-              <div className="flex-1 min-h-[340px] flex flex-col border border-slate-200 rounded-lg overflow-hidden bg-white">
-                <div className="px-3 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-700 truncate pr-2">
-                    {linkedPdfSlice.fileName}
+            {drawingTab === 'pdf' && hasPdfSource ? (
+              <div className="flex-1 min-h-[360px] flex flex-col border border-slate-200 rounded-lg overflow-hidden bg-white">
+                <div className="px-3 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs gap-2">
+                  <span className="font-medium text-slate-700 truncate">
+                    {pdfFileLabel}
                   </span>
-                  <a
-                    href={linkedPdfSlice.blobUrl}
-                    download={linkedPdfSlice.fileName}
-                    className="text-[#1D4ED8] hover:underline inline-flex items-center gap-1 shrink-0"
+                  <button
+                    type="button"
+                    disabled={isDownloadingPdf}
+                    onClick={handleDownloadLinkedPdf}
+                    className="text-[#1D4ED8] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50"
                   >
-                    <Download className="w-3.5 h-3.5" /> Скачать PDF
-                  </a>
+                    <Download className="w-3.5 h-3.5" />
+                    {isDownloadingPdf ? 'Подготовка...' : 'Скачать PDF'}
+                  </button>
                 </div>
-                <div className="flex-1 min-h-[340px] max-h-[460px] flex flex-col">
+                <div className="flex-1 min-h-[360px] max-h-[480px] flex flex-col">
                   <PdfCanvasViewer
-                    blobUrl={linkedPdfSlice.blobUrl}
-                    title={`PDF фрагмент ${item.sku}`}
+                    blobUrl={
+                      !item.pdfPage ? linkedPdfSlice?.blobUrl : undefined
+                    }
+                    pdfUrl={
+                      item.pdfPage
+                        ? BUNDLED_CATALOG_PDF_URL
+                        : linkedPdfSlice?.sourceUrl
+                    }
+                    startPage={pdfPageStart}
+                    endPage={pdfPageEnd}
+                    title={`Каталог PDF — ${item.sku}`}
                     compact
                   />
                 </div>

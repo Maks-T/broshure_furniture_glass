@@ -9,6 +9,7 @@
         "@tailwindcss/vite": "^4.3.3",
         "@types/pdfmake": "^0.3.6",
         "@vitejs/plugin-react": "^6.1.1",
+        "cad-blueprint": "^0.3.0",
         "dotenv": "^17.2.3",
         "express": "^4.21.2",
         "lucide-react": "^0.546.0",
@@ -317,6 +318,8 @@
     "buffer-equal-constant-time": ["buffer-equal-constant-time@1.0.1", "", {}, "sha512-zRpUiDwd/xk6ADqPMATG8vc9VPrkck7T07OIx0gnjmJAnHnTVXNQG3vfvWNuiZIkwu9KrKdA1iJKfsfTVxE6NA=="],
 
     "bytes": ["bytes@3.1.2", "", {}, "sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg=="],
+
+    "cad-blueprint": ["cad-blueprint@0.3.0", "", { "dependencies": { "fflate": "^0.8.2" }, "peerDependencies": { "three": ">=0.150.0" }, "optionalPeers": ["three"] }, "sha512-FKJUeOLtOWG/QZ7cOtsivS7J8A8Vz1ReNt7cSRaJxkYFS+G66OA4OIhwYkx8EGPGbCsXnVy51brVtbd5SyXQZg=="],
 
     "call-bind-apply-helpers": ["call-bind-apply-helpers@1.0.2", "", { "dependencies": { "es-errors": "^1.3.0", "function-bind": "^1.1.2" } }, "sha512-Sp1ablJ0ivDkSzjcaJdxEunN5/XvksFJ2sMBFfq6x0ryhQV/2b/KwFe21cMpmHtPOSij8K99/wSfoEuTObmuMQ=="],
 

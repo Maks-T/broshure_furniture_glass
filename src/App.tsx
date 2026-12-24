@@ -17,7 +17,13 @@ import {
   autoBindConstructionNodes,
   compileSpecification,
 } from './utils/catalogLogic';
-import { DEMO_CATALOG_SECTIONS } from './utils/pdfSplitterLogic';
+import {
+  ARABELLA_SECTIONS,
+  BUNDLED_CATALOG_FILE_NAME,
+  BUNDLED_CATALOG_PDF_URL,
+  BUNDLED_CATALOG_TOTAL_PAGES,
+  buildUrlBackedSlices,
+} from './utils/pdfSplitterLogic';
 import { TopBar, type AppTab } from './components/TopBar';
 import { CatalogView } from './components/CatalogView';
 import { PdfSplitterView } from './components/PdfSplitterView';
@@ -26,17 +32,26 @@ import { SpecificationView } from './components/SpecificationView';
 import { ProjectsView } from './components/ProjectsView';
 import { DrawingModal } from './components/DrawingModal';
 
-const STORAGE_PROJECTS_KEY = 'glassspec_projects_v1';
+const STORAGE_PROJECTS_KEY = 'glassspec_projects_v2';
 const STORAGE_CUSTOM_ITEMS_KEY = 'glassspec_custom_items_v1';
+
+const VALID_CATALOG_IDS = new Set(HARDWARE_CATALOG.map((i) => i.id));
 
 function loadSavedProjects(): ProjectState[] {
   try {
     const raw = localStorage.getItem(STORAGE_PROJECTS_KEY);
     if (!raw) return INITIAL_DEMO_PROJECTS;
     const parsed = JSON.parse(raw) as ProjectState[];
-    return Array.isArray(parsed) && parsed.length > 0
-      ? parsed
-      : INITIAL_DEMO_PROJECTS;
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return INITIAL_DEMO_PROJECTS;
+    }
+    // Verify at least one binding matches current catalog IDs
+    const hasValidIds = parsed.some((proj) =>
+      Object.values(proj.bindings ?? {}).some((b) =>
+        VALID_CATALOG_IDS.has(b.hardwareId),
+      ),
+    );
+    return hasValidIds ? parsed : INITIAL_DEMO_PROJECTS;
   } catch {
     return INITIAL_DEMO_PROJECTS;
   }
@@ -53,6 +68,13 @@ function loadCustomItems(): HardwareItem[] {
   }
 }
 
+const INITIAL_ARABELLA_SLICES: SplitPdfSlice[] = buildUrlBackedSlices(
+  ARABELLA_SECTIONS,
+  BUNDLED_CATALOG_PDF_URL,
+  BUNDLED_CATALOG_TOTAL_PAGES,
+  0,
+);
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('catalog');
   const [customItems, setCustomItems] = useState<HardwareItem[]>(loadCustomItems);
@@ -64,14 +86,15 @@ export default function App() {
     null,
   );
 
-  // PDF Splitter state shared across app so Catalog DrawingModal can preview linked PDF slices
-  const [pdfFileName, setPdfFileName] = useState<string>('');
-  const [pdfTotalPages, setPdfTotalPages] = useState<number>(0);
+  // Full 184-page Arabella PDF catalog ready immediately on startup
+  const [pdfFileName, setPdfFileName] = useState<string>(BUNDLED_CATALOG_FILE_NAME);
+  const [pdfTotalPages, setPdfTotalPages] = useState<number>(BUNDLED_CATALOG_TOTAL_PAGES);
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [pdfSourceUrl, setPdfSourceUrl] = useState<string | null>(BUNDLED_CATALOG_PDF_URL);
   const [pdfOffset, setPdfOffset] = useState<number>(0);
   const [pdfSections, setPdfSections] =
-    useState<PdfSectionDefinition[]>(DEMO_CATALOG_SECTIONS);
-  const [pdfSlices, setPdfSlices] = useState<SplitPdfSlice[]>([]);
+    useState<PdfSectionDefinition[]>(ARABELLA_SECTIONS);
+  const [pdfSlices, setPdfSlices] = useState<SplitPdfSlice[]>(INITIAL_ARABELLA_SLICES);
 
   const fullCatalog = useMemo(
     () => [...customItems, ...HARDWARE_CATALOG],
@@ -96,9 +119,16 @@ export default function App() {
   const pdfSlicesBySku = useMemo(() => {
     const map = new Map<string, SplitPdfSlice>();
     pdfSlices.forEach((slice) => {
-      if (slice.status === 'ok' && slice.linkedSku) {
+      if (slice.status !== 'ok') return;
+      if (slice.linkedSku) {
         map.set(slice.linkedSku.toUpperCase(), slice);
       }
+      (slice.skusOnPages ?? []).forEach((sku) => {
+        const key = sku.toUpperCase();
+        if (!map.has(key)) {
+          map.set(key, slice);
+        }
+      });
     });
     return map;
   }, [pdfSlices]);
@@ -408,13 +438,15 @@ export default function App() {
             sourceFileName={pdfFileName}
             totalPages={pdfTotalPages}
             pdfBytes={pdfBytes}
+            sourceUrl={pdfSourceUrl}
             offset={pdfOffset}
             sections={pdfSections}
             slices={pdfSlices}
-            onLoadPdfSource={(fileName, bytes, pages, nextSections) => {
+            onLoadPdfSource={(fileName, bytes, pages, nextSections, nextSourceUrl) => {
               setPdfFileName(fileName);
               setPdfBytes(bytes);
               setPdfTotalPages(pages);
+              setPdfSourceUrl(nextSourceUrl ?? null);
               if (nextSections) setPdfSections(nextSections);
             }}
             onUpdateSections={(nextSections, nextOffset) => {

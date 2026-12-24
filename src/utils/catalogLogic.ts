@@ -25,18 +25,24 @@ export const DEFAULT_CATALOG_FILTERS: CatalogFilters = {
 };
 
 const FEATURED_SKU_ORDER = [
-  'SH-90W',
-  'CL-90W',
-  'ST-BAR-1000',
-  'HD-TUB-300',
-  'SL-RL-80',
-  'SEAL-MAG-90',
-  'SH-180G',
-  'CL-FL90',
-  'SH-90W-HD',
-  'ST-SQ-1200',
-  'HD-TWL-450',
-  'SL-TRK-2000',
+  'A-301',
+  'A-303',
+  'A-302',
+  'A-SHT-C',
+  'A-Z-7X09',
+  'A-721',
+  'A-722',
+  'A-725',
+  'A-SC-2A-19',
+  'A-DH-800E',
+  'A-SK-04',
+  'A-B-S-2',
+  'A-PS-10M',
+  'A-S-100',
+  'A-40',
+  'AR-86',
+  'A-BX-3100',
+  'PZ 20.106.0500',
 ];
 
 export function getPrimarySizeMm(item: HardwareItem): number {
@@ -50,7 +56,7 @@ export function getPrimarySizeMm(item: HardwareItem): number {
 /**
  * Search and filter catalog items with SKU-priority matching.
  * Supports exact/partial SKU lookup (case-insensitive, hyphen-tolerant),
- * Russian names, cutout codes, materials, and dimensional/load filters.
+ * Russian names, cutout codes, catalog sections, PDF page numbers, materials, and dimensional/load filters.
  */
 export function filterHardwareCatalog(
   catalog: HardwareItem[],
@@ -96,6 +102,9 @@ export function filterHardwareCatalog(
     if (rawQuery.length > 0) {
       const skuLower = item.sku.toLowerCase();
       const skuCompact = skuLower.replace(/[\s\-_]/g, '');
+      const pageTokens = item.pdfPage
+        ? `стр ${item.pdfPage} стр.${item.pdfPage} p${item.pdfPage}`
+        : '';
       const searchable = [
         skuLower,
         item.name.toLowerCase(),
@@ -104,6 +113,8 @@ export function filterHardwareCatalog(
         item.material.toLowerCase(),
         item.cutoutSpec.code.toLowerCase(),
         item.cutoutSpec.label.toLowerCase(),
+        (item.catalogSection ?? '').toLowerCase(),
+        pageTokens,
         item.description.toLowerCase(),
       ].join(' ');
 

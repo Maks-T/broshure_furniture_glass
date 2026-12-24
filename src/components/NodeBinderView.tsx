@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Download,
   Ruler,
+  Search,
   Sparkles,
   Unlink,
 } from 'lucide-react';
@@ -30,6 +32,7 @@ import {
   isGlassThicknessCompatible,
 } from '../utils/catalogLogic';
 import { BlueprintSvg } from './BlueprintSvg';
+import { downloadProjectBlueprintDxf } from '../utils/cadBlueprintGenerator';
 
 interface NodeBinderViewProps {
   project: ProjectState;
@@ -62,12 +65,17 @@ export function NodeBinderView({
     template.nodes[0]?.id ?? '',
   );
   const [showAllCategories, setShowAllCategories] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState('');
 
   useEffect(() => {
     if (!template.nodes.some((n) => n.id === selectedNodeId)) {
       setSelectedNodeId(template.nodes[0]?.id ?? '');
     }
   }, [template, selectedNodeId]);
+
+  useEffect(() => {
+    setPickerQuery('');
+  }, [selectedNodeId]);
 
   const catalogById = useMemo(
     () => new Map(catalog.map((item) => [item.id, item])),
@@ -86,15 +94,32 @@ export function NodeBinderView({
 
   const candidateItems = useMemo(() => {
     if (!selectedNode) return [];
-    if (showAllCategories) {
-      return [...catalog].sort((a, b) => a.sku.localeCompare(b.sku, 'ru'));
-    }
-    return getRecommendedHardwareForNode(
-      catalog,
-      selectedNode,
-      project.glassThicknessMm,
-    );
-  }, [catalog, selectedNode, project.glassThicknessMm, showAllCategories]);
+    const base = showAllCategories
+      ? [...catalog].sort((a, b) => a.sku.localeCompare(b.sku, 'ru'))
+      : getRecommendedHardwareForNode(
+          catalog,
+          selectedNode,
+          project.glassThicknessMm,
+        );
+    const q = pickerQuery.trim().toLowerCase();
+    if (!q) return base;
+    const qCompact = q.replace(/[\s\-_/]/g, '');
+    return base.filter((item) => {
+      const skuNorm = item.sku.toLowerCase();
+      const skuCompact = skuNorm.replace(/[\s\-_/]/g, '');
+      return (
+        skuNorm.includes(q) ||
+        skuCompact.includes(qCompact) ||
+        item.name.toLowerCase().includes(q) ||
+        item.shortName.toLowerCase().includes(q)
+      );
+    });
+  }, [catalog, selectedNode, project.glassThicknessMm, showAllCategories, pickerQuery]);
+
+  const visibleCandidates = useMemo(
+    () => candidateItems.slice(0, 40),
+    [candidateItems],
+  );
 
   const boundCount = template.nodes.filter((n) => Boolean(project.bindings[n.id])).length;
   const errorCount = compiledSpec.issues.filter((i) => i.severity === 'error').length;
@@ -113,6 +138,15 @@ export function NodeBinderView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => downloadProjectBlueprintDxf(template, project, catalogById)}
+            title="Экспорт 2D-чертежа конструкции с узлами и размерами в AutoCAD DXF (cad-blueprint)"
+            className="px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#1D4ED8]" />
+            Скачать DXF
+          </button>
           <button
             type="button"
             onClick={onAutoBindAll}
@@ -526,8 +560,23 @@ export function NodeBinderView({
                   </button>
                 </div>
 
+                <div className="relative">
+                  <Search
+                    aria-hidden="true"
+                    className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    value={pickerQuery}
+                    onChange={(e) => setPickerQuery(e.target.value)}
+                    placeholder={`Поиск по SKU или названию (${candidateItems.length} поз.)...`}
+                    aria-label="Поиск фурнитуры для узла"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:bg-white focus:border-[#1D4ED8]"
+                  />
+                </div>
+
                 <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
-                  {candidateItems.map((item) => {
+                  {visibleCandidates.map((item) => {
                     const isSelectedItem = activeBinding?.hardwareId === item.id;
                     const compatibleGlass = isGlassThicknessCompatible(
                       item,
@@ -563,6 +612,14 @@ export function NodeBinderView({
                             >
                               {item.glassThicknessMin}–{item.glassThicknessMax} мм
                             </span>
+                            {item.pdfPage && (
+                              <>
+                                <span className="text-slate-400">·</span>
+                                <span className="font-mono tabular-nums text-slate-500">
+                                  стр. {item.pdfPage}
+                                </span>
+                              </>
+                            )}
                           </div>
                           <p className="font-medium text-slate-900 mt-0.5 leading-snug">
                             {item.shortName}
@@ -596,6 +653,11 @@ export function NodeBinderView({
                       </div>
                     );
                   })}
+                  {candidateItems.length > visibleCandidates.length && (
+                    <p className="text-[11px] text-slate-500 text-center py-1.5">
+                      Показаны первые {visibleCandidates.length} из {candidateItems.length} позиций — уточните артикул в поиске выше.
+                    </p>
+                  )}
                 </div>
               </div>
             </>

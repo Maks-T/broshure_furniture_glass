@@ -6,6 +6,7 @@ export interface PdfSectionDefinition {
   end: number;
   linkedSku?: string;
   categoryHint?: string;
+  skusOnPages?: string[];
 }
 
 export interface PdfSplitterConfigJson {
@@ -33,8 +34,10 @@ export interface SplitPdfSlice {
   pageCount: number;
   linkedSku?: string;
   categoryHint?: string;
+  skusOnPages?: string[];
   status: 'ok' | 'skipped';
   skipReason?: string;
+  sourceUrl?: string;
   pdfBytes?: Uint8Array;
   blobUrl?: string;
   sizeBytes?: number;

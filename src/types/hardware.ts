@@ -79,6 +79,9 @@ export interface HardwareItem {
   imageUrl: string;
   description: string;
   mountingNotes: string;
+  pdfPage?: number;
+  printedPage?: number;
+  catalogSection?: string;
   isCustom?: boolean;
 }
 
